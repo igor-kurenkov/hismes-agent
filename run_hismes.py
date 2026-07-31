@@ -363,6 +363,49 @@ class Memory:
 shutting_down = False
 mem = None
 
+def bootstrap_nous_auth():
+    """Записывает auth.json из env var HERMES_AUTH_JSON_BOOTSTRAP при первом старте.
+    
+    Это позволяет использовать Nous Portal (для FLUX 3 video gen) на Render,
+    где нет интерактивного CLI для OAuth login.
+    
+    Локально: hermes auth add nous --type oauth → cat ~/.hermes/auth.json
+    На Render: env var HERMES_AUTH_JSON_BOOTSTRAP=<весь JSON>
+    """
+    bootstrap_json = os.environ.get("HERMES_AUTH_JSON_BOOTSTRAP", "").strip()
+    if not bootstrap_json:
+        log("HERMES_AUTH_JSON_BOOTSTRAP not set - Nous Portal auth skipped")
+        return
+    
+    auth_path = HISMES_HOME / "auth.json"
+    
+    # Если auth.json уже существует и валиден - не перезаписываем
+    if auth_path.exists():
+        try:
+            with open(auth_path, 'r') as f:
+                existing = json.load(f)
+            nous_state = existing.get("providers", {}).get("nous", {})
+            if nous_state.get("refresh_token"):
+                log("auth.json already exists with Nous credentials - keeping")
+                return
+        except Exception:
+            pass  # Файл битый - перезапишем
+    
+    # Записываем auth.json из env var
+    try:
+        HISMES_HOME.mkdir(parents=True, exist_ok=True)
+        # Валидируем что это корректный JSON
+        parsed = json.loads(bootstrap_json)
+        with open(auth_path, 'w') as f:
+            json.dump(parsed, f, indent=2)
+        os.chmod(auth_path, 0o600)
+        log(f"Nous Portal auth.json written from HERMES_AUTH_JSON_BOOTSTRAP")
+    except json.JSONDecodeError as e:
+        log(f"ERROR: HERMES_AUTH_JSON_BOOTSTRAP is not valid JSON: {e}")
+    except Exception as e:
+        log(f"ERROR: Could not write auth.json: {e}")
+
+
 def on_signal(signum, frame):
     global shutting_down
     log(f"Signal {signum}, saving...")
@@ -373,6 +416,9 @@ def on_signal(signum, frame):
 
 def main():
     global mem, shutting_down
+    
+    # Bootstrap Nous Portal auth (для FLUX 3 video gen)
+    bootstrap_nous_auth()
     
     # Определяем бэкенд для веб-поиска
     web_backend, web_backend_info = get_web_search_backend()
