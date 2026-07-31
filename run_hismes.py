@@ -156,6 +156,10 @@ def create_config_yaml():
         },
         # MCP servers - пустой словарь, можно добавить через hismes-memory
         "mcp_servers": {},
+        # Security: redact secrets from logs/chat/session JSON
+        "security": {
+            "redact_secrets": True,
+        },
         # Auxiliary models - vision и другие задачи
         "auxiliary": {
             "vision": {
@@ -210,6 +214,11 @@ def create_config_yaml():
                 "model": "google/gemini-2.0-flash-001",
             }
             print(f"[Hismes] Set auxiliary.vision to openrouter/google/gemini-2.0-flash-001", flush=True)
+            # Security: принудительно включаем redact_secrets (защита от утечки API ключей)
+            if "security" not in existing:
+                existing["security"] = {}
+            existing["security"]["redact_secrets"] = True
+            print(f"[Hismes] Set security.redact_secrets=true", flush=True)
             config = existing
         except Exception as e:
             log(f"Warning: could not read existing config: {e}")
