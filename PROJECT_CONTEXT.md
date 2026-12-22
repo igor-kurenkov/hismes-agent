@@ -16,16 +16,17 @@ Hismes — форк [Hermes Agent](https://github.com/NousResearch/hermes-agent)
 
 ## Конфигурация Render
 ```
-HERMES_MODEL=z-ai/glm-5.3:free
+HERMES_MODEL=openrouter/free   # или удалить env var — дефолт тот же
 OPENROUTER_API_KEY=<ключ>
 HERMES_PROVIDER=openrouter
 ```
 
-**⚠️ OpenRouter free-модели (актуально на 2026-12-22):**
-- `meta-llama/llama-3.3-70b-instruct:free` — **удалена** из OpenRouter (осталась только платная)
-- Дефолт теперь `z-ai/glm-5.3:free` (text + tool calling, ctx 1M) — задаётся в `run_hismes.py`
-- Vision (auxiliary): `nvidia/nemotron-3.5-super-vl:free` (text+image+video, ctx 1M)
-- **HERMES_MODEL в Render Dashboard перекрывает дефолт из кода** — при смене модели менять env var!
+**⚠️ Модель не хардкодится (актуально на 2026-12-22):**
+- Дефолт — **роутер `openrouter/free`**: сам выбирает из всех актуальных free-моделей OpenRouter (text+image, tools, ctx 200k), переживает их ротацию
+- Бот ежедневно cron-скриптом выбирает оптимальную модель и пишет её в `config.yaml` (`model.default`)
+- При рестарте/деплое **выбор крона сохраняется**: `create_config_yaml()` в `run_hismes.py` заполняет `model.default` только если он пустой
+- Env var `HERMES_MODEL` (если задан в Dashboard) перекрывает дефолт из кода, но НЕ затирает существующий `model.default` в конфиге
+- Vision (auxiliary): `nvidia/nemotron-3.5-super-vl:free` (text+image+video input) — задаётся принудительно в `run_hismes.py`
 - Список free-моделей меняется часто, проверять: `curl -s https://openrouter.ai/api/v1/models | jq '.data[].id' | grep free`
 - Лимиты free tier: 50 запросов/день (баланс < $10), 1000/день (если разово куплено $10)
 

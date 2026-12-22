@@ -254,7 +254,16 @@ HISMES_MEMORY_REPO = HISMES_HOME / "memory-repo"
 - Основная: `z-ai/glm-5.3:free` (text, ctx 1M) — дефолт в `run_hismes.py:49`
 - Vision: `nvidia/nemotron-3.5-super-vl:free` (text+image+video, ctx 1M) — auxiliary.vision
 
-**ВАЖНО:** `HERMES_MODEL` env var в Render Dashboard перекрывает дефолт из кода — **пользователь должен поменять его в Render Dashboard**, иначе агент продолжит вызывать мёртвую модель.
+### Дефолт модели: роутер openrouter/free вместо хардкода
+**Правка пользователя:** жёстко прописывать конкретную free-модель нельзя — список постоянно ротируется. Бот ежедневно cron-скриптом выбирает оптимальную модель и пишет её в `config.yaml`.
+
+**Решение:**
+- Дефолт `HERMES_MODEL` в `run_hismes.py` → **`openrouter/free`** — роутер OpenRouter, сам выбирает из всех актуальных free-моделей (text+image, tools, ctx 200k; проверено через API). Переживает ротацию без правок кода.
+- Выбор крона при рестарте/деплое **не затирается**: `create_config_yaml()` заполняет `model.default` только если он пустой (логика уже была такой — проверено при ревью).
+- `HERMES_MODEL` env var из Dashboard перекрывает дефолт кода, но существующий `model.default` не трогает.
+- Vision (auxiliary) оставлен принудительным: у OpenRouter нет vision-роутера, а `nvidia/nemotron-3.5-super-vl:free` принимает text+image+video.
+
+**Урок:** free-модели — расходный материал; в дефолты кода ставить только роутеры (`openrouter/free`), не конкретные id.
 
 ### Python версия
 Upstream `.python-version` = `3.14`, pyproject теперь `>=3.11,<3.15`. Наш кастомный `.python-version` (3.13) не нужен — берём upstream'овский. `PYTHON_VERSION=3.11` env var удалён из render.yaml (конфликтовал бы).

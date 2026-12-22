@@ -45,10 +45,15 @@ MEMORY_REPO = os.environ.get("MEMORY_REPO", f"https://github.com/{GITHUB_USER}/h
 PORT = int(os.environ.get('PORT', 10000))
 SAVE_INTERVAL = int(os.environ.get("SAVE_INTERVAL", 300))
 
-# Модель из переменной окружения (приоритет) или по умолчанию
-# z-ai/glm-5.3:free — замена удалённой с OpenRouter llama-3.3-70b-instruct:free
-# (text, tool calling, ctx 1M; проверено через API 2026-12-22)
-HERMES_MODEL = os.environ.get("HERMES_MODEL", "z-ai/glm-5.3:free")
+# Модель из переменной окружения (приоритет) или по умолчанию.
+# Дефолт — роутер openrouter/free: выбирает из всех актуальных free-моделей
+# OpenRouter и сам переживает их ротацию (список free-моделей меняется часто;
+# router: text+image, tools, ctx 200k — проверено через API 2026-12-22).
+# Конкретную модель НЕ хардкодим: её ежедневно выбирает cron job бота и
+# пишет в config.yaml; при рестарте существующий model.default сохраняется
+# (см. create_config_yaml — заполняется только пустое значение), а дефолт
+# нужен лишь свежему деплою, когда конфига ещё нет.
+HERMES_MODEL = os.environ.get("HERMES_MODEL", "openrouter/free")
 HERMES_PROVIDER = os.environ.get("HERMES_PROVIDER", "openrouter")
 
 # Веб-поиск: DuckDuckGo по умолчанию (бесплатно, без ключа, надёжно для облаков)
