@@ -112,6 +112,43 @@ def run_http_server():
             time.sleep(2)
     log(f"ERROR: HTTP health server could not bind port {PORT} after 30 attempts")
 
+def dump_gateway_log_tail(lines_n=60):
+    """Хвосты файловых логов gateway. stdout получает только WARNING+, INFO-логи
+    (gateway.log / errors.log / update.log) пишутся в $HERMES_HOME/logs/ и переживают
+    SIGKILL инстанса — дамп при следующем старте показывает 'последние слова' прошлой
+    жизни, которые иначе невидимы (цикл 'Instance restarted', 2026-12-23)."""
+    logs_dir = HISMES_HOME / "logs"
+    if not logs_dir.is_dir():
+        log(f"No logs dir at {logs_dir}")
+        return
+    for name in ("gateway.log", "errors.log", "update.log"):
+        path = logs_dir / name
+        if not path.exists() or path.stat().st_size == 0:
+            continue
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                tail = f.readlines()[-lines_n:]
+            log(f"--- {name}: last {len(tail)} lines ---")
+            for ln in tail:
+                print(ln.rstrip(), flush=True)
+        except OSError as e:
+            log(f"Cannot read {name}: {e}")
+
+def memory_watchdog(p):
+    """RSS дочернего gateway каждые 60s. Render free план даёт ~512MB на инстанс;
+    OOM-убийство не оставляет ни одной строки в логе — рост RSS непосредственно
+    перед 'Instance restarted' доказывает (или опровергает) эту причину."""
+    while p.poll() is None:
+        try:
+            with open(f"/proc/{p.pid}/status", encoding="utf-8") as f:
+                rss_line = next((ln for ln in f if ln.startswith("VmRSS:")), None)
+            if rss_line:
+                mb = int(rss_line.split()[1]) // 1024
+                log(f"gateway RSS {mb}MB" + (" — близко к лимиту free-плана 512MB!" if mb > 350 else ""))
+        except (OSError, ValueError, IndexError):
+            return
+        time.sleep(60)
+
 def copy_bundled_skills():
     """Копирует bundled skills из репозитория в HERMES_HOME/skills/."""
     skills_target = HISMES_HOME / "skills"
@@ -543,6 +580,10 @@ def main():
     except OSError:
         print("[Hismes] Diagnostic: .env not readable", flush=True)
 
+    # 'Последние слова' прошлой жизни: INFO-логи gateway переживают SIGKILL инстанса
+    log("=== Gateway log tail from the previous life (if any) ===")
+    dump_gateway_log_tail()
+
     # Главный цикл
     while not shutting_down:
         try:
@@ -554,13 +595,15 @@ def main():
                 text=True,
                 bufsize=1
             )
-            
+            threading.Thread(target=memory_watchdog, args=(p,), daemon=True).start()
+
             for line in iter(p.stdout.readline, ''):
                 if shutting_down: break
                 print(line, end='', flush=True)
-            
+
             code = p.wait()
             log(f"Hermes exited (code {code})")
+            dump_gateway_log_tail()
             
             if not shutting_down:
                 mem.push()

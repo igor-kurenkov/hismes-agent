@@ -303,3 +303,12 @@ Upstream `.python-version` = `3.14`, pyproject теперь `>=3.11,<3.15`. На
 Диагностика подтвердила: `python-telegram-bot 22.8 imports OK`, `TELEGRAM_BOT_TOKEN present (46 chars)`, `.env` с токеном на месте. Но health-сервер упал: `OSError: [Errno 98] Address already in use` на `socketserver.TCPServer(('0.0.0.0', PORT))` — без `allow_reuse_address` рестарт на том же инстансе Render ловит TIME_WAIT от прошлой жизни, health check падает, сервис циклически перезапускается.
 
 **Фикс:** `run_http_server` — подкласс с `allow_reuse_address = True` + до 30 ретраев по 2s с логом каждой попытки. Проверено локально: 200 на GET, второй поток при занятом порте ретраит вместо смерти процесса.
+
+### Telegram подключился, но инстанс SIGKILL'ят через ~30с после бута (2026-12-23)
+Прорыв в логе 07:28: `plugins.load_timeout_seconds=120` сработал, плагин загрузился, `Connected to Telegram (polling mode)` в 07:32:08, health-сервер поднялся без Errno 98. Но в 07:32:40 — `==> Instance restarted` от Render. В логе НЕТ ни «Signal 15» (on_signal логирует), ни «Hermes exited (code X)» → процесс убит SIGKILL'ом (OOM или инфраструктура Render). Free-план = ~512MB на инстанс; смерть ровно после warm-up (пик памяти) — главный подозреваемый OOM. Альтернатива: self-update gateway (update watcher идёт в `_start_post_connect_services`, тоже сразу после warm-up).
+
+**Инструменты (run_hismes.py):**
+1. `dump_gateway_log_tail()` — хвосты `gateway.log`/`errors.log`/`update.log` из `$HERMES_HOME/logs/` в stdout: при старте («последние слова» прошлой жизни, пережившие SIGKILL) и при смерти ребёнка.
+2. `memory_watchdog()` — RSS дочернего gateway каждые 60s (чтение /proc/pid/status), предупреждение при >350MB. Рост RSS перед «Instance restarted» = доказательство OOM.
+
+**Следующий шаг:** по данным цикла — OOM → снижать память (skills/auxiliary); update-цикл → отключить; иное → править по логу.
