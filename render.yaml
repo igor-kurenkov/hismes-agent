@@ -18,7 +18,9 @@ services:
     plan: free
     branch: main
     autoDeploy: true
-    buildCommand: pip install ddgs && pip install -e ".[messaging]"
+    # pyyaml ставим явно: upstream убрал его из deps (перешли на hermes_yaml+ruamel),
+    # а run_hismes.py использует pyyaml-совместимый API (yaml.dump с default_flow_style)
+    buildCommand: pip install ddgs && pip install pyyaml && pip install -e ".[messaging]"
     startCommand: python run_hismes.py
     
     healthCheckPath: /
@@ -60,5 +62,8 @@ services:
       - key: OPENROUTER_API_KEY
         sync: false
       
+      # Роутер openrouter/free сам выбирает из всех актуальных free-моделей
+      # (конкретные id быстро умирают; дефолт дублирует run_hismes.py).
+      # Выбор крона бота (model.default в config.yaml) при рестарте сохраняется.
       - key: HERMES_MODEL
-        value: "meta-llama/llama-3.3-70b-instruct:free"
+        value: "openrouter/free"

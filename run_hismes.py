@@ -11,7 +11,18 @@ import threading
 import signal
 import json
 import shutil
-import yaml
+# pyyaml больше НЕ входит в deps upstream: они перешли на собственный шим
+# hermes_yaml + ruamel.yaml с маркером python_version >= '3.14'
+# (см. pyproject.toml и hermes_cli/config.py:30 — import hermes_yaml as yaml).
+# Но hermes_yaml не имеет yaml.dump(), а этот скрипт выполняется ДО установки
+# пакета, если build-этап Render прошёл мимо. Импорт защищён: при отсутствии
+# модуля pyyaml ставится на месте (весит мало, чистый python, любой 3.11-3.14).
+try:
+    import yaml
+except ImportError:
+    print("[Hismes] pyyaml not found in environment - installing it now...", flush=True)
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "pyyaml"])
+    import yaml
 from pathlib import Path
 from datetime import datetime
 from typing import Optional

@@ -265,5 +265,22 @@ HISMES_MEMORY_REPO = HISMES_HOME / "memory-repo"
 
 **Урок:** free-модели — расходный материал; в дефолты кода ставить только роутеры (`openrouter/free`), не конкретные id.
 
+### Деплой упал: No module named 'yaml' (2026-12-23)
+**Симптом:** после пуша `cd841445bf` Render собрал образ, но `python run_hismes.py` упал на строке 14 (`import yaml`) — `ModuleNotFoundError: No module named 'yaml'`.
+
+**Root cause:** upstream **убрал pyyaml из зависимостей**. Новая схема: собственный шим `hermes_yaml.py` в корне репо + `ruamel.yaml==0.18.16` с маркером `python_version >= '3.14'` (`.python-version` у upstream = 3.14). Весь upstream-код импортирует `import hermes_yaml as yaml` (`hermes_cli/config.py:30`), скрипты `scripts/check_config_yaml_readers.py` следят, чтобы прямых `import yaml` не было. Наш кастомный `run_hismes.py` — единственное место с прямым импортом, и pyyaml-совместимый шим его не покрывает: у `hermes_yaml` нет `yaml.dump()` (только `safe_dump`), а `run_hismes.py:238` использует `yaml.dump(..., default_flow_style=False, allow_unicode=True)`.
+
+**Решение (минимальный риск, проверено тестами):**
+1. `render.yaml` buildCommand: `pip install ddgs && pip install pyyaml && pip install -e ".[messaging]"` — pyyaml ставится явно на build-этапе.
+2. `run_hismes.py`: `import yaml` обёрнут в try/except ImportError → `pip install pyyaml` на месте (защита от любого сдвига окружения; тест в чистом venv прошёл).
+3. Заодно `render.yaml` HERMES_MODEL: мёртвый `meta-llama/llama-3.3-70b-instruct:free` → `openrouter/free` (Blueprint sync перезаписывал бы env var при каждом деплое).
+
+**Не делали:** переход `run_hismes.py` на `import hermes_yaml as yaml` — API шима несовместим (`dump` отсутствует), а pyyaml — проверенный путь.
+
+### Инцидент: откат песочницы к июльскому снапшоту (2026-12-23)
+Песочница откатилась к снапшоту на начало сеанса: локально HEAD = `22264b064` (июль), все коммиты Fresh Start пропали, 8072 файла дрейфа вернулись в working tree. GitHub при этом не пострадал: main = `cd841445bf`, backup-ветки на месте (проверено `ls-remote`). Восстановление: `git fetch origin && git reset --hard origin/main`. Дрейф июля сохранён в `backup-wip-drift-20261222` на GitHub.
+
+**Урок:** после каждого значимого коммита сразу пушить; состояние песочницы не переживает recycle.
+
 ### Python версия
 Upstream `.python-version` = `3.14`, pyproject теперь `>=3.11,<3.15`. Наш кастомный `.python-version` (3.13) не нужен — берём upstream'овский. `PYTHON_VERSION=3.11` env var удалён из render.yaml (конфликтовал бы).
