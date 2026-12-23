@@ -312,3 +312,12 @@ Upstream `.python-version` = `3.14`, pyproject теперь `>=3.11,<3.15`. На
 2. `memory_watchdog()` — RSS дочернего gateway каждые 60s (чтение /proc/pid/status), предупреждение при >350MB. Рост RSS перед «Instance restarted» = доказательство OOM.
 
 **Следующий шаг:** по данным цикла — OOM → снижать память (skills/auxiliary); update-цикл → отключить; иное → править по логу.
+
+### OOM подтверждён (2026-12-23, цикл с RSS-watchdog)
+Кривая: 0 → 146 → 240 → 294MB (по 60s), «Connected to Telegram», смерть. График RAM пользователя — пик и обнуление по кругу. Update-теория отпала: `_schedule_update_notification_watch` только читает marker-файлы `.update_pending.json`, сабпроцессов не спавнит. Free-план Render = ~512MB; финальный скачок — импорт `run_agent` + схемы тулов из boot warm-up поверх ~300MB базы.
+
+**Фикс (create_config_yaml, оба идемпотентны, чужие ключи не затирают):**
+1. `agent.gateway_startup_warmup_timeout: -1` — boot warm-up (`_warm_turn_prerequisites`: импорт run_agent + схемы всех тулов + probe + model-context) отключён; по docstring деградирует в lazy init на первом ходе.
+2. `agent.disabled_toolsets: [browser, computer_use, video, video_gen, image_gen, tts, connections, project, desktop_ui, catalog, onboarding]` — тяжёлые наборы не нужны telegram-боту (память boot и каждого хода; browser тянет CDP).
+
+**Если после этого первый ход всё равно OOM'ит** — 512MB принципиально мало для нового upstream: Render Starter (2GB) или ещё резать (279 skills каталог, session history).

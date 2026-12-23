@@ -301,6 +301,25 @@ def create_config_yaml():
             if not existing["plugins"].get("load_timeout_seconds"):
                 existing["plugins"]["load_timeout_seconds"] = 120
                 print("[Hismes] Set plugins.load_timeout_seconds=120 (cold-boot telegram adapter import exceeds the 10s default)", flush=True)
+            # OOM на free-плане Render (~512MB): инстанс SIGKILL'ят на пике памяти сразу
+            # после бута (2026-12-23, RSS 294MB -> >512 за 30с). Две правки:
+            # 1) boot warm-up импортирует весь run_agent + схемы тулов до первого хода —
+            #    отключаем, тяжёлое загрузится лениво на первом ходе;
+            if not isinstance(existing.get("agent"), dict):
+                existing["agent"] = {}
+            if not existing["agent"].get("gateway_startup_warmup_timeout"):
+                existing["agent"]["gateway_startup_warmup_timeout"] = -1
+                print("[Hismes] Set agent.gateway_startup_warmup_timeout=-1 (OOM: boot warm-up spikes RAM past the free-plan limit; lazy init instead)", flush=True)
+            # 2) тяжёлые toolsets не нужны telegram-боту: browser (CDP), computer_use,
+            #    video/video_gen/image_gen, tts, connections, desktop-наборы. Экономит и
+            #    схемы в boot, и память каждого хода.
+            _HEAVY_DISABLED = ["browser", "computer_use", "video", "video_gen",
+                               "image_gen", "tts", "connections", "project",
+                               "desktop_ui", "catalog", "onboarding"]
+            _current_disabled = existing["agent"].get("disabled_toolsets")
+            if not isinstance(_current_disabled, list) or not _current_disabled:
+                existing["agent"]["disabled_toolsets"] = _HEAVY_DISABLED
+                print(f"[Hismes] Set agent.disabled_toolsets={_HEAVY_DISABLED} (OOM: trim tool surface)", flush=True)
             config = existing
         except Exception as e:
             log(f"Warning: could not read existing config: {e}")
