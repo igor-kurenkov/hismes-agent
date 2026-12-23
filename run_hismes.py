@@ -178,6 +178,13 @@ def create_config_yaml():
         "security": {
             "redact_secrets": True,
         },
+        # Дедлайн загрузки плагина (import + register(), hermes_cli/plugins_loader.py).
+        # Дефолт 10s: на холодном старте Render free tier импорт telegram-адаптера
+        # не укладывается — платформа падает с "No adapter available for telegram"
+        # и уходит в фоновый ретрай. 120s хватает с запасом (макс 600).
+        "plugins": {
+            "load_timeout_seconds": 120,
+        },
         # Auxiliary models - vision и другие задачи
         # nvidia/nemotron-3.5-super-vl:free — замена удалённой google/gemini-2.0-flash-001
         # (text+image+video input, tool calling, ctx 1M, free; проверено 2026-12-22)
@@ -239,6 +246,12 @@ def create_config_yaml():
                 existing["security"] = {}
             existing["security"]["redact_secrets"] = True
             print(f"[Hismes] Set security.redact_secrets=true", flush=True)
+            # Дедлайн загрузки плагинов: только если ещё не задан (не затираем чужие настройки)
+            if not isinstance(existing.get("plugins"), dict):
+                existing["plugins"] = {}
+            if not existing["plugins"].get("load_timeout_seconds"):
+                existing["plugins"]["load_timeout_seconds"] = 120
+                print("[Hismes] Set plugins.load_timeout_seconds=120 (cold-boot telegram adapter import exceeds the 10s default)", flush=True)
             config = existing
         except Exception as e:
             log(f"Warning: could not read existing config: {e}")
@@ -501,7 +514,23 @@ def main():
     # Сигналы
     signal.signal(signal.SIGTERM, on_signal)
     signal.signal(signal.SIGINT, on_signal)
-    
+
+    # Диагностика telegram-платформы: причины "No adapter available for telegram"
+    # видны прямо в логах Render (значения токена не печатаются)
+    try:
+        import telegram
+        print(f"[Hismes] Diagnostic: python-telegram-bot {telegram.__version__} imports OK", flush=True)
+    except Exception as e:
+        print(f"[Hismes] Diagnostic: python-telegram-bot IMPORT FAILED: {e}", flush=True)
+    _tg_token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    print(f"[Hismes] Diagnostic: TELEGRAM_BOT_TOKEN {'present (%d chars)' % len(_tg_token) if _tg_token else 'MISSING from environment'}", flush=True)
+    try:
+        with open(HISMES_HOME / ".env", encoding="utf-8") as _f:
+            _env_keys = sorted({ln.split("=", 1)[0] for ln in _f if "=" in ln and not ln.startswith("#")})
+        print(f"[Hismes] Diagnostic: .env keys: {_env_keys}", flush=True)
+    except OSError:
+        print("[Hismes] Diagnostic: .env not readable", flush=True)
+
     # Главный цикл
     while not shutting_down:
         try:

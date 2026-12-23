@@ -284,3 +284,17 @@ HISMES_MEMORY_REPO = HISMES_HOME / "memory-repo"
 
 ### Python версия
 Upstream `.python-version` = `3.14`, pyproject теперь `>=3.11,<3.15`. Наш кастомный `.python-version` (3.13) не нужен — берём upstream'овский. `PYTHON_VERSION=3.11` env var удалён из render.yaml (конфликтовал бы).
+
+### Telegram-адаптер не поднялся после деплоя (2026-12-23)
+**Симптом:** деплой прошёл, gateway поднялся, конфиг записан (`model=openrouter/free`), но `No adapter available for telegram` → бот молчит даже на `/model`.
+
+**Разбор по коду (upstream 6875b4abf4):**
+- `create_adapter()` (`gateway/platform_registry.py:641`) возвращает None молча только при `entry is None` — остальные ветки логируют WARNING. Сообщение `No adapter available` в reconcile срабатывает и когда плагин вообще не зарегистрировался.
+- Платформенные плагины грузятся лениво с **дедлайном 10s на import+register()** (`plugins.load_timeout_seconds`, дефолт в `hermes_cli/plugins_loader.py`; свежая механика — #108139, #98382). Холодный старт Render free tier (boot занял 3.5 мин) легко не укладывается: адаптер 6600+ строк + python-telegram-bot. При таймауте частично импортированный модуль выметается из sys.modules (`_evict_modules`), платформа уходит в «background retry».
+- messaging extra содержит `python-telegram-bot[webhooks]==22.8` — deps в порядке; `.env`-писатель включает TELEGRAM_BOT_TOKEN и переносит существующий .env.
+
+**Фикс:**
+1. `run_hismes.py`: `plugins.load_timeout_seconds: 120` в базовый конфиг и в merge-путь (только если не задан). Устраняет таймаут на холодном старте.
+2. `run_hismes.py`: диагностика перед запуском gateway в stdout Render-лога: импортируемость python-telegram-bot, наличие TELEGRAM_BOT_TOKEN (длина, не значение), имена ключей .env. stdout показывает только WARNING+, поэтому причина падения раньше была невидима.
+
+**Если после этого бот молчит:** смотреть diagnostics-строки в логе — IMPORT FAILED → проблема deps; MISSING token → переменная слетела с Dashboard; всё OK → нужен полный лог (INFO-логи gateway идут в `$HERMES_HOME/logs/`, не в stdout).
