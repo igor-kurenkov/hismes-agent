@@ -298,3 +298,8 @@ Upstream `.python-version` = `3.14`, pyproject теперь `>=3.11,<3.15`. На
 2. `run_hismes.py`: диагностика перед запуском gateway в stdout Render-лога: импортируемость python-telegram-bot, наличие TELEGRAM_BOT_TOKEN (длина, не значение), имена ключей .env. stdout показывает только WARNING+, поэтому причина падения раньше была невидима.
 
 **Если после этого бот молчит:** смотреть diagnostics-строки в логе — IMPORT FAILED → проблема deps; MISSING token → переменная слетела с Dashboard; всё OK → нужен полный лог (INFO-логи gateway идут в `$HERMES_HOME/logs/`, не в stdout).
+
+### Errno 98 на health-сервере (2026-12-23, следующий деплой)
+Диагностика подтвердила: `python-telegram-bot 22.8 imports OK`, `TELEGRAM_BOT_TOKEN present (46 chars)`, `.env` с токеном на месте. Но health-сервер упал: `OSError: [Errno 98] Address already in use` на `socketserver.TCPServer(('0.0.0.0', PORT))` — без `allow_reuse_address` рестарт на том же инстансе Render ловит TIME_WAIT от прошлой жизни, health check падает, сервис циклически перезапускается.
+
+**Фикс:** `run_http_server` — подкласс с `allow_reuse_address = True` + до 30 ретраев по 2s с логом каждой попытки. Проверено локально: 200 на GET, второй поток при занятом порте ретраит вместо смерти процесса.

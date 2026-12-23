@@ -96,9 +96,21 @@ def run_http_server():
             self.end_headers()
             self.wfile.write(b'Hismes OK')
         def log_message(self, *a): pass
-    with socketserver.TCPServer(('0.0.0.0', PORT), H) as s:
-        log(f"HTTP on port {PORT}")
-        s.serve_forever()
+    # allow_reuse_address (SO_REUSEADDR): без него рестарт на том же инстансе ловит
+    # EADDRINUSE от TIME_WAIT-сокетов прошлой жизни (Errno 98, 2026-12-23), health
+    # check Render падает и сервис циклически перезапускается до подключения бота.
+    class Server(socketserver.TCPServer):
+        allow_reuse_address = True
+    for attempt in range(30):
+        try:
+            with Server(('0.0.0.0', PORT), H) as s:
+                log(f"HTTP on port {PORT}")
+                s.serve_forever()
+            return
+        except OSError as e:
+            log(f"WARNING: HTTP bind attempt {attempt + 1}/30 on port {PORT} failed: {e}; retry in 2s")
+            time.sleep(2)
+    log(f"ERROR: HTTP health server could not bind port {PORT} after 30 attempts")
 
 def copy_bundled_skills():
     """Копирует bundled skills из репозитория в HERMES_HOME/skills/."""
